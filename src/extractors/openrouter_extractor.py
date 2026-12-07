@@ -17,9 +17,13 @@ from ..services.document_splitter import split_pdf_to_page_images
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+DEFAULT_OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
 
 OPENROUTER_FREE_VISION_MODELS: List[Dict[str, str]] = [
+    {
+        "id": "openrouter/free",
+        "label": "Free Models Router — 自動路由備援",
+    },
     {
         "id": "google/gemma-4-31b-it:free",
         "label": "Google: Gemma 4 31B (free) — 首選多語文件",
@@ -35,10 +39,6 @@ OPENROUTER_FREE_VISION_MODELS: List[Dict[str, str]] = [
     {
         "id": "inclusionai/ling-3.2-flash:free",
         "label": "inclusionAI: Ling 3.2 Flash (free) — 中文單據強化",
-    },
-    {
-        "id": "openrouter/free",
-        "label": "Free Models Router — 自動路由備援",
     },
 ]
 

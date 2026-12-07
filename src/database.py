@@ -127,7 +127,7 @@ class SystemAIConfigDB(Base):
 
     id = Column(Integer, primary_key=True, default=1)
     active_engine = Column(String(40), default="openrouter", nullable=False)
-    active_model = Column(String(120), default="google/gemma-4-31b-it:free", nullable=False)
+    active_model = Column(String(120), default="openrouter/free", nullable=False)
     enable_fallback = Column(Boolean, default=True, nullable=False)
     lock_model_for_non_admin = Column(Boolean, default=True, nullable=False)
     daily_limit_per_user = Column(Integer, default=0, nullable=False)
@@ -214,7 +214,7 @@ def seed_default_ai_config(db: Session) -> None:
 
     if os.getenv("OPENROUTER_API_KEY") and not os.getenv("GEMINI_API_KEY"):
         default_engine = "openrouter"
-        default_model = os.getenv("OPENROUTER_MODEL", "google/gemma-4-31b-it:free")
+        default_model = os.getenv("OPENROUTER_MODEL", "openrouter/free")
     elif os.getenv("GEMINI_API_KEY"):
         default_engine = "gemini"
         default_model = os.getenv("GEMINI_MODEL", "gemini-3.7-flash")
