@@ -225,3 +225,59 @@ def test_env_loader_parses_dotenv_without_overwriting_existing_env(tmp_path, mon
     assert load_env_file(env_file, override=True) is True
     assert os.environ["EXPORTED_KEY"] == "exported_val"
     assert load_env_file(tmp_path / "missing.env") is False
+
+
+def test_openrouter_free_router_end_to_end_invoice_audit():
+    """Verify openrouter/free routes a real invoice image upload through extraction and compliance audit."""
+    import uuid
+
+    sample_b2b = Path("sample_data/sample_b2b_invoice.png")
+    assert sample_b2b.exists()
+
+    unique_inv_no = f"OR-{uuid.uuid4().hex[:6].upper()}"
+    resp_ok = MagicMock(status_code=200)
+    resp_ok.json.return_value = {
+        "choices": [
+            {
+                "message": {
+                    "content": json.dumps({
+                        "document_type": "tw_invoice",
+                        "invoice_number": unique_inv_no,
+                        "invoice_date": "2026-11-26",
+                        "buyer_tax_id": "22099131",
+                        "seller_name": "測試科技有限公司",
+                        "currency": "NT$",
+                        "total_amount": 52500.0,
+                        "tax_amount": 2500.0,
+                        "expense_category": "E",
+                    })
+                }
+            }
+        ]
+    }
+
+    emp_headers = _login_employee_headers()
+    with patch("src.extractors.openrouter_extractor.requests.post", return_value=resp_ok) as mock_post:
+        res_audit = client.post(
+            "/api/audit",
+            headers=emp_headers,
+            data={
+                "engine": "openrouter",
+                "api_key": "sk-or-test-key",
+                "model": "openrouter/free",
+                "apply_template": "false",
+            },
+            files=[("files", ("sample_b2b_invoice.png", sample_b2b.read_bytes(), "image/png"))],
+        )
+
+    assert res_audit.status_code == 200
+    assert mock_post.call_args.kwargs["json"]["model"] == "openrouter/free"
+    body = res_audit.json()
+    assert body["total"] == 1
+    assert body["ai_execution"]["engine"] == "openrouter"
+    assert body["ai_execution"]["model"] == "openrouter/free"
+    report = body["reports"][0]
+    assert report["data"]["invoice_number"] == unique_inv_no
+    assert report["data"]["buyer_tax_id"] == "22099131"
+    assert report["data"]["total_amount"] == 52500.0
+    assert report["status"] in ("APPROVED", "WARNING")
