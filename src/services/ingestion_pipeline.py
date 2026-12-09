@@ -59,7 +59,7 @@ def apply_exchange_rate_to_invoice(
         return invoice
 
     target_date = fx_date_override or invoice.invoice_date
-    quote = fx_service.get_rate_for_date(invoice.currency, target_date=target_date)
+    quote = fx_service.get_rate_for_date(invoice.currency, target_date=target_date, rate_type="cash_sell")
     rate_val = round(float(quote.get("rate") or 1.0), 6)
     invoice.exchange_rate = rate_val
     invoice.exchange_rate_source = quote.get("source") or "臺灣銀行牌告匯率"

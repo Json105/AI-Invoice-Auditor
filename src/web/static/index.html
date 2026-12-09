@@ -171,6 +171,7 @@
               </div>
               <div id="upload-trip-pill" class="upload-trip-pill hidden">
                 <span id="upload-trip-summary-text"></span>
+                <button type="button" id="btn-upload-trip-download-xlsx" class="btn btn-emerald btn-sm hidden" onclick="downloadSelectedUploadTripExcel()">📥 下載報銷單 (.xlsx)</button>
                 <button type="button" class="btn-link-inline" onclick="openSelectedUploadTrip()">檢視明細</button>
               </div>
             </div>
@@ -1496,8 +1497,8 @@
               <div>
                 <label class="form-label" for="fx-edit-rate-type">牌告匯率別</label>
                 <select id="fx-edit-rate-type" class="form-input">
-                  <option value="spot_sell" selected>即期賣出（優先）</option>
-                  <option value="cash_sell">現金賣出</option>
+                  <option value="cash_sell" selected>現金賣出（預設）</option>
+                  <option value="spot_sell">即期賣出</option>
                 </select>
               </div>
             </div>

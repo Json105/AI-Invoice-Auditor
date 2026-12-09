@@ -2361,20 +2361,31 @@ function onUploadTripChange() {
   const uploadSel = document.getElementById('upload-trip-select');
   const pill = document.getElementById('upload-trip-pill');
   const textEl = document.getElementById('upload-trip-summary-text');
+  const dlBtn = document.getElementById('btn-upload-trip-download-xlsx');
   if (!uploadSel || !pill || !textEl) return;
 
   const val = uploadSel.value;
   if (!val) {
     pill.classList.add('hidden');
+    if (dlBtn) dlBtn.classList.add('hidden');
     return;
   }
   const trip = tripsCache.find(t => String(t.id) === String(val));
   if (!trip) {
     pill.classList.add('hidden');
+    if (dlBtn) dlBtn.classList.add('hidden');
     return;
   }
-  textEl.textContent = `${trip.trip_code} · 目前已有 ${trip.receipt_count || 0} 張單據 (NT$ ${Number(trip.estimated_total_ntd || 0).toLocaleString()})`;
+  const recCount = Number(trip.receipt_count || 0);
+  textEl.textContent = `${trip.trip_code} · 目前已有 ${recCount} 張單據 (NT$ ${Number(trip.estimated_total_ntd || 0).toLocaleString()})`;
   pill.classList.remove('hidden');
+  if (dlBtn) dlBtn.classList.toggle('hidden', recCount <= 0);
+}
+
+function downloadSelectedUploadTripExcel() {
+  const val = document.getElementById('upload-trip-select')?.value;
+  if (!val) return;
+  exportTripReport(parseInt(val, 10), 'template');
 }
 
 function openSelectedUploadTrip() {
@@ -2968,7 +2979,7 @@ function updateFxNtdPreview() {
 async function previewBotRateLookup() {
   const currency = document.getElementById('fx-edit-currency')?.value || 'USD';
   const rateDate = document.getElementById('fx-edit-rate-date')?.value || '';
-  const rateType = document.getElementById('fx-edit-rate-type')?.value || 'spot_sell';
+  const rateType = document.getElementById('fx-edit-rate-type')?.value || 'cash_sell';
   const infoEl = document.getElementById('fx-edit-lookup-info');
   const btn = document.getElementById('btn-fx-lookup');
 
@@ -2996,7 +3007,7 @@ async function handleFxEditSubmit(event) {
   const mode = document.querySelector('input[name="fx_edit_mode"]:checked')?.value || 'bot_date';
   const rateVal = parseFloat(document.getElementById('fx-edit-manual-rate')?.value || '0');
   const rateDate = document.getElementById('fx-edit-rate-date')?.value || null;
-  const rateType = document.getElementById('fx-edit-rate-type')?.value || 'spot_sell';
+  const rateType = document.getElementById('fx-edit-rate-type')?.value || 'cash_sell';
   const errEl = document.getElementById('fx-edit-error');
   const submitBtn = document.getElementById('btn-fx-edit-submit');
 

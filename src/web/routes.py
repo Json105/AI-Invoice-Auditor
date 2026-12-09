@@ -247,7 +247,12 @@ async def export_history_excel(
     template_path = resolve_template_path()
     if template_path.exists():
         out_path = export_dir / "Travel_Expenses_Report_Filtered.xlsx"
-        TemplateExpenseExporter(reports, template_path=template_path, trip_meta=trip_meta).export(out_path)
+        TemplateExpenseExporter(
+            reports,
+            template_path=template_path,
+            trip_meta=trip_meta,
+            applicant_name=current_user.full_name,
+        ).export(out_path)
     else:
         out_path = export_dir / "expense_claim_filtered.xlsx"
         ExpenseExporter(reports).to_excel(out_path)
@@ -454,7 +459,12 @@ async def audit_documents(
         template_path = resolve_template_path()
         template_filled = False
         if apply_template and template_path.exists():
-            t_exporter = TemplateExpenseExporter(reports, template_path=template_path, trip_meta=trip_meta)
+            t_exporter = TemplateExpenseExporter(
+                reports,
+                template_path=template_path,
+                trip_meta=trip_meta,
+                applicant_name=current_user.full_name,
+            )
             template_out = session_dir / "Travel_Expenses_Report_Filled.xlsx"
             t_exporter.export(template_out)
             template_filled = True

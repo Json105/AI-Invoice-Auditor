@@ -334,7 +334,12 @@ async def export_trip_endpoint(
         template_path = resolve_template_path()
         if template_path.exists():
             out_path = export_dir / f"{safe_code}_Travel_Expenses_Report.xlsx"
-            TemplateExpenseExporter(reports, template_path=template_path, trip_meta=trip).export(out_path)
+            TemplateExpenseExporter(
+                reports,
+                template_path=template_path,
+                trip_meta=trip,
+                applicant_name=trip.get("applicant_name") or current_user.full_name,
+            ).export(out_path)
         else:
             out_path = export_dir / f"{safe_code}_expense_claim.xlsx"
             ExpenseExporter(reports).to_excel(out_path)

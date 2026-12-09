@@ -23,6 +23,7 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       # 企業私密空白出差報銷範本（掛載於 ./data/templates/，不進公開 Git）
       - TEMPLATE_XLSX_PATH=${TEMPLATE_XLSX_PATH:-data/templates/company_template.xlsx}
+      - COMPANY_ENGLISH_NAME=${COMPANY_ENGLISH_NAME:-Enterprise Global Ltd.}
       # 正式上線關閉示範帳號一鍵登入按鈕
       - ENABLE_DEMO_LOGIN=${ENABLE_DEMO_LOGIN:-false}
       # 正式上線安全金鑰（請於 .env 替換為 openssl rand -hex 32）

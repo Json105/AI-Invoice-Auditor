@@ -82,6 +82,26 @@ def normalize_currency(currency_str: Optional[str]) -> str:
     return c
 
 
+def normalize_payment_method(payment: Optional[str]) -> str:
+    """Normalize payment method strictly to 'Cash' or 'Credit Card'."""
+    raw = (payment or "").strip().lower()
+    if any(k in raw for k in ("cash", "現金", "現鈔", "付現", "現金支付")):
+        return "Cash"
+    return "Credit Card"
+
+
+def _resolve_company_name(existing_a3: Optional[str] = None) -> str:
+    """Resolve company English name from env or existing template A3 suffix."""
+    env_company = os.getenv("COMPANY_ENGLISH_NAME", "").strip()
+    if env_company:
+        return env_company
+    if existing_a3 and "employed by" in str(existing_a3):
+        suffix = str(existing_a3).split("employed by", 1)[1].strip()
+        if suffix:
+            return suffix
+    return "Enterprise Global Ltd."
+
+
 class TemplateExpenseExporter:
     """Populates audit reports into corporate Template.xlsx with dynamic row expansion."""
 
@@ -90,10 +110,12 @@ class TemplateExpenseExporter:
         reports: List[AuditReport],
         template_path: Union[str, Path] = "Template.xlsx",
         trip_meta: Optional[Dict[str, Any]] = None,
+        applicant_name: Optional[str] = None,
     ):
         self.reports = reports
         self.template_path = Path(template_path)
         self.trip_meta = trip_meta
+        self.applicant_name = (applicant_name or "").strip() or None
         if not self.template_path.exists():
             raise FileNotFoundError(f"Template file not found at: {self.template_path}")
 
@@ -223,13 +245,26 @@ class TemplateExpenseExporter:
         for r, (curr, default_val) in rate_rows.items():
             resolved_rate = manual_uniform_rates.get(curr)
             if not resolved_rate:
-                day1_quote = fx_service.get_rate_for_date(curr, target_date=trip_start_date)
+                day1_quote = fx_service.get_rate_for_date(
+                    curr,
+                    target_date=trip_start_date,
+                    rate_type="cash_sell",
+                )
                 quote_rate = float(day1_quote.get("rate") or 0.0) if isinstance(day1_quote, dict) else 0.0
                 resolved_rate = quote_rate if quote_rate > 0 else float(default_val)
             rounded_top = round(float(resolved_rate), 4)
             top_table_rates[curr] = rounded_top
             ws.cell(row=r, column=5, value=curr)  # Col E
-            ws.cell(row=r, column=6, value=rounded_top)  # Col F (Day-1 BOT rate; keep Col G logo untouched)
+            ws.cell(row=r, column=6, value=rounded_top)  # Col F (Day-1 BOT cash_sell rate; keep Col G logo untouched)
+
+        # Populate Report!A3 with "<User Name> employed by <Company>"
+        resolved_applicant = (
+            self.applicant_name
+            or ((self.trip_meta.get("applicant_name") or "").strip() if self.trip_meta else "")
+        )
+        company_name = _resolve_company_name(ws["A3"].value)
+        if resolved_applicant:
+            ws.cell(row=3, column=1, value=f"{resolved_applicant} employed by {company_name}")
 
         # Populate trip header metadata if exporting a trip bundle
         if self.trip_meta:
@@ -279,7 +314,7 @@ class TemplateExpenseExporter:
 
             amount_val = float(invoice.total_amount)
             currency_code = normalize_currency(invoice.currency)
-            payment_val = invoice.payment_method or "Credit Card"
+            payment_val = normalize_payment_method(invoice.payment_method)
             # Calc!J{row} evaluates IF(Report!F{row}, 0, Report!J{row}), requiring boolean/numeric
             receipt_val = bool(invoice.invoice_number or report.file_path)
 
