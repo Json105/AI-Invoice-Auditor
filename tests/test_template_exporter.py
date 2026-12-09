@@ -151,3 +151,96 @@ def test_template_exporter_execution(tmp_path):
     assert ws.cell(row=15, column=4).value == "EUR"
     assert ws.cell(row=15, column=8).value == "H"
     assert "$E$9" in str(ws.cell(row=15, column=10).value)
+
+
+def test_template_exporter_uses_trip_day1_bot_rates_and_preserves_company_formulas(tmp_path):
+    """Day-1 BOT FX rates go into F5:F9; F3 gets trip days; G6:H10 logo, C8/C10, and other sheets remain untouched."""
+    from unittest.mock import patch
+    from src.services.fx_service import fx_service
+
+    # Build a minimal company-like template workbook with C8/C10/G8 + other sheets
+    tpl_path = tmp_path / "blank_company_template.xlsx"
+    wb_tpl = openpyxl.Workbook()
+    ws_rep = wb_tpl.active
+    ws_rep.title = "Report"
+    ws_rep["G8"] = "台灣銀行"
+    ws_rep["C5"] = "=SUM(J13:J85)"
+    ws_rep["C8"] = "=Rates!C33"
+    ws_rep["C10"] = "=C5+C8-C9"
+    ws_rates = wb_tpl.create_sheet("Rates")
+    ws_rates["C18"] = "=Report!F3"
+    ws_calc = wb_tpl.create_sheet("Calc")
+    ws_calc["D1"] = "=ROUND(SUM(D4:D121),0)"
+    wb_tpl.save(tpl_path)
+
+    reports = [
+        AuditReport(
+            file_path="receipt_usd.jpg",
+            data=InvoiceData(
+                document_type=DocumentType.COMMERCIAL_INVOICE,
+                invoice_number="INV-DAY1-001",
+                invoice_date="2026-10-03",
+                seller_name="US Hilton Hotel",
+                currency="USD",
+                total_amount=250.0,
+                expense_category=ExpenseCategory.HOTEL,
+                purpose="美國客戶拜訪住宿",
+                payment_method="Company Card",
+            ),
+            status=AuditStatus.APPROVED,
+            audit_timestamp="2026-10-03T10:00:00",
+        )
+    ]
+    trip_meta = {
+        "trip_code": "TRIP-202610-001",
+        "title": "美國出差",
+        "applicant_name": "林專員",
+        "start_date": "2026-10-01",
+        "end_date": "2026-10-05",
+        "advance_payment": 10000.0,
+    }
+    mock_day1_rates = {"EUR": 35.12, "HKD": 4.11, "RMB": 4.52, "USD": 32.05, "THB": 0.95}
+    seen_targets = []
+
+    def _fake_rate_lookup(curr, target_date=None, rate_type="spot_sell"):
+        seen_targets.append((curr, target_date))
+        return {"rate": mock_day1_rates.get(curr, 1.0), "rate_date": target_date}
+
+    out_path = tmp_path / "Company_Report_Out.xlsx"
+    with patch.object(fx_service, "get_rate_for_date", side_effect=_fake_rate_lookup):
+        TemplateExpenseExporter(reports, template_path=tpl_path, trip_meta=trip_meta).export(out_path)
+
+    assert all(dt == "2026-10-01" for _, dt in seen_targets)
+    wb_out = openpyxl.load_workbook(out_path, data_only=False)
+    ws_out = wb_out["Report"]
+
+    # F3 = trip duration (Oct 1 .. Oct 5 = 5 days)
+    assert ws_out["F3"].value == 5
+    # F5:F9 populated with Day-1 BOT rates; G8 untouched
+    assert ws_out["F5"].value == 35.12
+    assert ws_out["F6"].value == 4.11
+    assert ws_out["F7"].value == 4.52
+    assert ws_out["F8"].value == 32.05
+    assert ws_out["F9"].value == 0.95
+    assert ws_out["G8"].value == "台灣銀行"
+
+    # Original top summary formulas on C8 and C10 preserved
+    assert ws_out["C8"].value == "=Rates!C33"
+    assert ws_out["C10"].value == "=C5+C8-C9"
+
+    # B13..J13 row columns mapped accurately
+    assert ws_out["A13"].value == 1
+    assert ws_out["B13"].value == "2026/10/03"
+    assert ws_out["C13"].value == 250.0
+    assert ws_out["D13"].value == "USD"
+    assert ws_out["E13"].value == "Company Card"
+    assert ws_out["F13"].value is True
+    assert ws_out["G13"].value == "美國客戶拜訪住宿"
+    assert ws_out["H13"].value == "H"
+    assert ws_out["I13"].value == "US Hilton Hotel"
+    assert "$F$8" in str(ws_out["J13"].value)
+    assert "$F$9" in str(ws_out["J13"].value)
+
+    # Other sheets untouched for normal-sized trips
+    assert wb_out["Rates"]["C18"].value == "=Report!F3"
+    assert wb_out["Calc"]["D1"].value == "=ROUND(SUM(D4:D121),0)"

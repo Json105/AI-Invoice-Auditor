@@ -26,7 +26,7 @@ from ..database import (
 from ..erp_exporter import ERPExporter
 from ..exporter import ExpenseExporter
 from ..services.storage_service import storage_service
-from ..template_exporter import TemplateExpenseExporter
+from ..template_exporter import TemplateExpenseExporter, resolve_template_path
 from .auth_routes import get_current_user_required, is_privileged_user
 
 trip_router = APIRouter(prefix="/api/trips", tags=["Expense Trips"])
@@ -331,7 +331,7 @@ async def export_trip_endpoint(
     safe_code = trip.get("trip_code") or f"TRIP-{trip_id}"
 
     if format == "template":
-        template_path = Path("Template.xlsx")
+        template_path = resolve_template_path()
         if template_path.exists():
             out_path = export_dir / f"{safe_code}_Travel_Expenses_Report.xlsx"
             TemplateExpenseExporter(reports, template_path=template_path, trip_meta=trip).export(out_path)

@@ -16,7 +16,7 @@ from ..models import AuditStatus
 from ..exporter import ExpenseExporter
 from ..extractors.gemini_extractor import DEFAULT_GEMINI_MODEL
 from ..extractors.openrouter_extractor import DEFAULT_OPENROUTER_MODEL, OPENROUTER_FREE_VISION_MODELS
-from ..template_exporter import TemplateExpenseExporter
+from ..template_exporter import TemplateExpenseExporter, resolve_template_path
 from ..main import get_extractor
 from ..database import (
     User,
@@ -106,7 +106,8 @@ async def get_config():
         "default_openrouter_model": DEFAULT_OPENROUTER_MODEL,
         "openrouter_models": OPENROUTER_FREE_VISION_MODELS,
         "ai_policy": get_system_ai_config(),
-        "template_available": Path("Template.xlsx").exists()
+        "enable_demo_login": os.getenv("ENABLE_DEMO_LOGIN", "true").lower() not in ("0", "false", "no"),
+        "template_available": resolve_template_path().exists()
     }
 
 
@@ -243,7 +244,7 @@ async def export_history_excel(
 
     export_dir = SESSIONS_DIR / f"export_{uuid.uuid4().hex[:8]}"
     export_dir.mkdir(parents=True, exist_ok=True)
-    template_path = Path("Template.xlsx")
+    template_path = resolve_template_path()
     if template_path.exists():
         out_path = export_dir / "Travel_Expenses_Report_Filtered.xlsx"
         TemplateExpenseExporter(reports, template_path=template_path, trip_meta=trip_meta).export(out_path)
@@ -394,6 +395,7 @@ async def audit_documents(
 
     from ..services.ingestion_pipeline import audit_expanded_items
 
+    fx_date_override = (trip_meta.get("start_date") or "").strip() if (trip_meta and fx_mode == "auto_bot") else None
     try:
         reports, qr_fast_decoded_count = audit_expanded_items(
             expanded_paths=expanded_paths,
@@ -402,6 +404,7 @@ async def audit_documents(
             fx_mode=fx_mode,
             manual_exchange_rate=manual_exchange_rate,
             db_path=DEFAULT_DB_PATH,
+            fx_date_override=fx_date_override or None,
         )
     except QuotaExceededError as exc:
         try:
@@ -447,8 +450,8 @@ async def audit_documents(
         exporter.to_excel(excel_path)
         exporter.to_json(json_path)
 
-        # Generate Corporate Template Report if Template.xlsx exists
-        template_path = Path("Template.xlsx")
+        # Generate Corporate Template Report if template file exists
+        template_path = resolve_template_path()
         template_filled = False
         if apply_template and template_path.exists():
             t_exporter = TemplateExpenseExporter(reports, template_path=template_path, trip_meta=trip_meta)

@@ -524,6 +524,9 @@ async function loadServerConfig() {
     serverHasKey = Boolean(cfg.has_server_api_key);
     serverHasOpenRouterKey = Boolean(cfg.has_openrouter_api_key);
     serverAiPolicy = cfg.ai_policy || null;
+    if (cfg.enable_demo_login === false) {
+      document.querySelectorAll('.quick-login-banner').forEach(el => el.classList.add('hidden'));
+    }
 
     const orSelect = document.getElementById('openrouter-model-select');
     const govOrSelect = document.getElementById('gov-openrouter-model-select');
@@ -619,6 +622,16 @@ async function scanWatchFolder() {
   const manualRate = fxMode === 'manual' && manualRateRaw ? parseFloat(manualRateRaw) : null;
   const tripIdRaw = document.getElementById('upload-trip-select')?.value || '';
   const tripId = tripIdRaw ? parseInt(tripIdRaw, 10) : null;
+
+  if (!tripId) {
+    const proceedStandalone = confirm(
+      '建議先選擇或建立「出差報銷專案」，系統才能自動帶入出差天數 (F3) 與出發第一天台灣銀行匯率 (F5-F9)。\n\n確定要以「不指定專案（單次獨立送審）」繼續嗎？'
+    );
+    if (!proceedStandalone) {
+      document.getElementById('upload-trip-select')?.focus();
+      return;
+    }
+  }
 
   if (btn) btn.disabled = true;
   hideQuotaExceededNotice();
@@ -878,6 +891,16 @@ async function startAudit() {
   const manualRate = fxMode === 'manual' ? parseFloat(manualRateRaw) : null;
   const tripIdRaw = document.getElementById('upload-trip-select')?.value || '';
   const tripId = tripIdRaw ? parseInt(tripIdRaw, 10) : null;
+
+  if (!tripId) {
+    const proceedStandalone = confirm(
+      '建議先選擇或建立「出差報銷專案」，系統才能自動帶入出差天數 (F3) 與出發第一天台灣銀行匯率 (F5-F9)。\n\n確定要以「不指定專案（單次獨立送審）」繼續嗎？'
+    );
+    if (!proceedStandalone) {
+      document.getElementById('upload-trip-select')?.focus();
+      return;
+    }
+  }
 
   if (fxMode === 'manual' && (!manualRate || manualRate <= 0)) {
     alert('選擇「員工自訂統一匯率」時，請輸入大於 0 的匯率數值。');
@@ -2313,6 +2336,9 @@ async function loadTripOptions(preferredTripId) {
       )).join('');
       if (prevVal && openTrips.some(t => String(t.id) === String(prevVal))) {
         uploadSel.value = String(prevVal);
+      } else if (preferredTripId === undefined && !prevVal) {
+        const latestDraft = openTrips.find(t => (t.status || '').toUpperCase() === 'DRAFT');
+        if (latestDraft) uploadSel.value = String(latestDraft.id);
       }
       onUploadTripChange();
     }

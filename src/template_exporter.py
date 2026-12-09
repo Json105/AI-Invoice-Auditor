@@ -1,10 +1,11 @@
-"""Exporter for corporate travel expense template (Template.xlsx).
+"""Exporter for corporate travel expense template (Report sheet population).
 
-Loads existing enterprise Excel template, preserves formulas, formats,
-and sheets ('Report', 'Calc', 'Rates', 'E category'), and populates
+Loads existing enterprise Excel template, preserves formulas, formats, embedded logo,
+and sheets ('Report', 'Rates', 'Calc', 'E category'), and populates
 audited items into the 'Report' sheet.
 """
 
+import os
 import shutil
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,18 @@ import openpyxl
 from openpyxl.styles import Font, Alignment
 
 from .models import AuditReport, DocumentType, ExpenseCategory
+
+
+def resolve_template_path(explicit_path: Optional[Union[str, Path]] = None) -> Path:
+    """Resolve corporate Excel template path: explicit > TEMPLATE_XLSX_PATH env > Template.xlsx."""
+    if explicit_path is not None and str(explicit_path).strip():
+        return Path(explicit_path)
+    env_tpl = os.getenv("TEMPLATE_XLSX_PATH", "").strip()
+    if env_tpl:
+        candidate = Path(env_tpl)
+        if candidate.exists():
+            return candidate
+    return Path("Template.xlsx")
 
 
 def infer_expense_category(report: AuditReport) -> str:
@@ -110,6 +123,28 @@ class TemplateExpenseExporter:
             return max(1, (max(parsed_dates) - min(parsed_dates)).days + 1)
         return max(1, len(self.reports))
 
+    def _resolve_trip_start_date(self) -> Optional[str]:
+        """Resolve first day of business trip (YYYY-MM-DD) for Day-1 Bank of Taiwan FX lookup."""
+        if self.trip_meta:
+            raw_start = (self.trip_meta.get("start_date") or "").strip().replace("/", "-")
+            if raw_start:
+                try:
+                    return datetime.strptime(raw_start[:10], "%Y-%m-%d").strftime("%Y-%m-%d")
+                except ValueError:
+                    pass
+
+        parsed_dates = []
+        for report in self.reports:
+            raw_date = (report.data.invoice_date or "").strip().replace("/", "-")
+            if raw_date:
+                try:
+                    parsed_dates.append(datetime.strptime(raw_date[:10], "%Y-%m-%d").date())
+                except ValueError:
+                    pass
+        if parsed_dates:
+            return min(parsed_dates).strftime("%Y-%m-%d")
+        return None
+
     def _extend_dynamic_formulas(self, wb: openpyxl.Workbook, item_count: int) -> None:
         """Extend Report, Rates, and Calc summary/mapping formulas beyond fixed template row limits."""
         ws = wb["Report"]
@@ -154,8 +189,9 @@ class TemplateExpenseExporter:
 
         ws = wb["Report"]
 
-        # Populate Live Exchange Rates from FX Service (Rows 5 to 9)
+        # Populate Day-1 Bank of Taiwan Exchange Rates into Report!F5:F9
         from .services.fx_service import fx_service
+        trip_start_date = self._resolve_trip_start_date()
         rates_data = fx_service.get_live_rates()
         live_rates = rates_data.get("rates", {})
 
@@ -167,26 +203,33 @@ class TemplateExpenseExporter:
             9: ("THB", live_rates.get("THB", 0.96)),
         }
 
-        # Sync a uniform explicit rate into the top 5-currency rate table if all items of that currency agree
-        uniform_rates: Dict[str, Optional[float]] = {}
+        # Only override top table rate when all items of a currency use an explicit custom uniform rate
+        manual_uniform_rates: Dict[str, Optional[float]] = {}
         for rpt in self.reports:
             inv_r = rpt.data
-            if getattr(inv_r, "exchange_rate", None) and float(inv_r.exchange_rate) > 0:
+            if (
+                getattr(inv_r, "exchange_rate", None)
+                and float(inv_r.exchange_rate) > 0
+                and getattr(inv_r, "exchange_rate_source", "") == "員工自訂匯率"
+            ):
                 code = normalize_currency(inv_r.currency)
                 rate_f = float(inv_r.exchange_rate)
-                if code not in uniform_rates:
-                    uniform_rates[code] = rate_f
-                elif uniform_rates[code] is not None and abs(uniform_rates[code] - rate_f) > 1e-4:
-                    uniform_rates[code] = None
+                if code not in manual_uniform_rates:
+                    manual_uniform_rates[code] = rate_f
+                elif manual_uniform_rates[code] is not None and abs(manual_uniform_rates[code] - rate_f) > 1e-4:
+                    manual_uniform_rates[code] = None
 
         top_table_rates: Dict[str, float] = {}
         for r, (curr, default_val) in rate_rows.items():
-            resolved_rate = uniform_rates.get(curr) or default_val
+            resolved_rate = manual_uniform_rates.get(curr)
+            if not resolved_rate:
+                day1_quote = fx_service.get_rate_for_date(curr, target_date=trip_start_date)
+                quote_rate = float(day1_quote.get("rate") or 0.0) if isinstance(day1_quote, dict) else 0.0
+                resolved_rate = quote_rate if quote_rate > 0 else float(default_val)
             rounded_top = round(float(resolved_rate), 4)
             top_table_rates[curr] = rounded_top
             ws.cell(row=r, column=5, value=curr)  # Col E
-            ws.cell(row=r, column=6, value=rounded_top)  # Col F
-            ws.cell(row=r, column=7, value="臺灣銀行牌告/自訂匯率")  # Col G
+            ws.cell(row=r, column=6, value=rounded_top)  # Col F (Day-1 BOT rate; keep Col G logo untouched)
 
         # Populate trip header metadata if exporting a trip bundle
         if self.trip_meta:
@@ -212,13 +255,12 @@ class TemplateExpenseExporter:
             if adv_pay > 0:
                 ws.cell(row=9, column=3, value=adv_pay)
 
-        # Populate trip days (Report!F3) and top summary formulas (Report!C8, Report!C10)
+        # Populate trip days (Report!F3); preserve company template formulas on C5..C10
         ws.cell(row=3, column=6, value=self._compute_travel_days())  # F3: Days Travelling
-        ws.cell(row=8, column=3, value="=C5")        # C8: Bonus / Subtotal
-        ws.cell(row=10, column=3, value="=C5-C9")    # C10: Net Payment
 
-        # Extend Report, Rates, and Calc formula ranges for any batch size (including 100+ items)
-        self._extend_dynamic_formulas(wb, len(self.reports))
+        # Modify ONLY Report sheet for standard trips (<= 73 rows within J13:J85); expand only on overflow
+        if len(self.reports) > 73:
+            self._extend_dynamic_formulas(wb, len(self.reports))
 
         # Base styles for data cells
         data_font = Font(name="Calibri", size=10)
@@ -301,15 +343,16 @@ class TemplateExpenseExporter:
             cell_comp.font = data_font
             cell_comp.alignment = left_align
 
-            # Col J (10): Use 5-currency table formula unless per-receipt custom/dated rate differs
+            # Col J (10): Reference top 5-currency table ($E$5:$F$9) for EUR/HKD/RMB/USD/THB/NT$
             explicit_rate = getattr(invoice, "exchange_rate", None)
+            is_manual_override = getattr(invoice, "exchange_rate_source", "") == "員工自訂匯率"
             use_per_row_rate = (
                 explicit_rate is not None
                 and float(explicit_rate) > 0
                 and currency_code != "NT$"
                 and (
                     currency_code not in top_table_rates
-                    or abs(float(explicit_rate) - top_table_rates[currency_code]) >= 1e-4
+                    or (is_manual_override and abs(float(explicit_rate) - top_table_rates[currency_code]) >= 1e-4)
                 )
             )
             if use_per_row_rate:
@@ -320,7 +363,8 @@ class TemplateExpenseExporter:
                     f'IF(D{row_idx}=$E$6,C{row_idx}*$F$6,IF(D{row_idx}=$E$7,C{row_idx}*$F$7,'
                     f'IF(D{row_idx}=$E$8,C{row_idx}*$F$8,IF(D{row_idx}=$E$9,C{row_idx}*$F$9,C{row_idx}))))))," ")'
                 )
-            ws.cell(row=row_idx, column=10, value=j_formula)
+            cell_ntd = ws.cell(row=row_idx, column=10, value=j_formula)
+            cell_ntd.font = data_font
 
         wb.save(out)
         return out

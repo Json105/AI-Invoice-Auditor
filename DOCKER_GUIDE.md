@@ -1,72 +1,118 @@
-# 🐳 AI-Invoice Auditor | 輕量容器化部署手冊 (Docker Deployment Guide)
+# 🐳 AI-Invoice Auditor | Ubuntu Server 正式上線指南（內網 + VPN 團隊版）
 
-本手冊專為 **5-10 人小型公司、微型團隊或辦公室環境** 設計，支援在任何安裝有 Docker 的主機（公司辦公電腦、Synology/QNAP NAS、或 $3.5/月的雲端 VPS）上 **30 秒一鍵啟動**。
+本指南適用於 **Ubuntu Linux 實體主機／VM（建議 7–15 位同仁透過公司內網或 VPN 連線使用）**，透過 Docker Compose 長駐背景執行、開機自動重啟，並安全隔離公司空白報銷範本與 API 金鑰（不外洩至公開 GitHub）。
 
 ---
 
-## ⚡ 快速開始 (Quick Start)
+## 1. Ubuntu Server 前置環境安裝
 
-### 步驟 1：複製環境變數範本 (選填)
+於公司 Ubuntu Server 依序執行（安裝 Docker Engine 與 Compose plugin）：
+
 ```bash
-cp .env.example .env
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker "$USER"
+newgrp docker
 ```
-*(若有 Gemini API Key，可編輯 `.env` 填入 `GEMINI_API_KEY=your_key_here`；若未填寫，系統自動以離線展示模式運行)*
 
-### 步驟 2：一鍵啟動服務
+下載專案並切換至專案目錄：
+
+```bash
+git clone https://github.com/Json105/AI-Invoice-Auditor.git
+cd AI-Invoice-Auditor
+```
+
+---
+
+## 2. 放入公司空白 Excel 範本與 `.env` 機密設定（不上傳 Git）
+
+1. 將貴公司空白出差報銷單放入已由 `.gitignore` 排除的 `data/templates/` 目錄：
+   ```bash
+   mkdir -p data/templates
+   # 將公司空白 .xlsx 複製或 SCP 上傳至此路徑：
+   cp /path/to/your_company_blank_template.xlsx data/templates/company_template.xlsx
+   chmod 600 data/templates/company_template.xlsx
+   ```
+
+2. 建立正式環境 `.env`（系統會自動載入，權限僅限擁有者可讀）：
+   ```bash
+   cp .env.example .env
+   chmod 600 .env
+   openssl rand -hex 32  # 產生高強度隨機密鑰，分別填入下方 JWT 與 ADMIN_SESSION_SECRET
+   ```
+   編輯 `.env` 重點欄位：
+   ```env
+   OPENROUTER_API_KEY=你的_OpenRouter_API_Key
+   OPENROUTER_MODEL=openrouter/free
+   TEMPLATE_XLSX_PATH=data/templates/company_template.xlsx
+   ENABLE_DEMO_LOGIN=false
+   JWT_SECRET_KEY=<填入剛剛產生的隨機字串1>
+   ADMIN_SESSION_SECRET=<填入剛剛產生的隨機字串2>
+   DATABASE_URL=sqlite:///data/invoices.db
+   ```
+
+---
+
+## 3. 啟動與長駐運行（開機自動啟動）
+
 ```bash
 docker compose up -d --build
 ```
 
-### 步驟 3：開啟瀏覽器立即使用
-- 🌐 **前台報銷與審批中心**：`http://localhost:8000/`
-- ⚙️ **SQLAdmin 企業管理後台**：`http://localhost:8000/admin`
-
----
-
-## 👥 系統預設示範帳號 (Default Accounts)
-
-| 角色 | 電子郵件 | 預設密碼 | 權限範圍 |
-| :--- | :--- | :--- | :--- |
-| 👑 **系統管理員 (Admin)** | `admin@company.local` | `Admin1234!` | 全站系統設定、使用者權限管理、後台資料庫直接存取 |
-| 💼 **財務主管 (Finance)** | `finance@company.local` | `Finance1234!` | 單據初核、退件補件、標記撥款結案、ERP 傳票導出 |
-| 👤 **一般同仁 (Employee)** | `employee@company.local` | `User1234!` | 單據上傳送審、個人歷史進度查詢、被退件時補件重送 |
-
----
-
-## 🛠️ 常用管理指令 (Operation Commands)
+確認容器健康狀態（應顯示 `healthy`）：
 
 ```bash
-# 查看容器即時日誌
-docker compose logs -f
+docker compose ps
+docker compose logs -f --tail=50
+```
 
-# 停止服務
-docker compose down
+開放公司內網／VPN 網段防火牆（以常見內網 `192.168.0.0/16` 與 `10.0.0.0/8` 為例）：
 
-# 重新啟動服務
+```bash
+sudo ufw allow from 192.168.0.0/16 to any port 8000 proto tcp
+sudo ufw allow from 10.0.0.0/8 to any port 8000 proto tcp
+```
+
+同仁連線方式：
+- **公司電腦（內網／VPN）**：瀏覽器開啟 `http://<公司Server內網IP>:8000/`
+- **管理員後台（建立 7 位同仁帳號）**：`http://<公司Server內網IP>:8000/admin`
+
+> 💡 **上線第一件事**：以預設管理者登入後，立刻前往 `/admin` 修改預設密碼（`admin`、`finance`、`employee`），並建立 7 位同事的專屬帳號；同時確認「系統用量分析」中的模型已鎖定為 `openrouter/free`（非 admin 同仁完全看不到模型設定）。
+
+---
+
+## 4. 出差手機拍照 HTTPS 反向代理（選配・強烈建議）
+
+出差同仁若需用手機瀏覽器直接開啟相機拍照，iOS Safari / Android Chrome 要求站點必須是 **HTTPS**。若內網有 DNS 與憑證，建議搭配 **Caddy**（支援內網 TLS 或公司既有憑證）：
+
+```caddyfile
+invoice.company.local {
+    tls /etc/certs/company.crt /etc/certs/company.key
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+---
+
+## 5. 每日自動備份（資料庫與原始發票圖檔）
+
+所有正式資料皆保存在主機端的 `./data`（含 `invoices.db`、原始單據圖檔 `./data/uploads/` 與公司空白範本 `./data/templates/`）。可加入 `crontab -e` 設定每日凌晨 02:30 熱備份：
+
+```cron
+30 2 * * * mkdir -p /var/backups/invoice-auditor && sqlite3 /opt/AI-Invoice-Auditor/data/invoices.db ".backup '/var/backups/invoice-auditor/invoices_$(date +\%F).db'" && tar -czf /var/backups/invoice-auditor/uploads_$(date +\%F).tar.gz -C /opt/AI-Invoice-Auditor/data uploads templates
+```
+
+---
+
+## 6. 日常維運指令
+
+```bash
+# 更新版本（公司範本與資料在 data/ 不受影響）
+git pull origin main
+docker compose up -d --build
+
+# 僅重啟 / 停止服務
 docker compose restart
-
-# 更新程式碼後重新建置並啟動
-docker compose up -d --build
+docker compose down
 ```
-
----
-
-## 💾 資料持久化與每日備份 (Backup & Persistence)
-
-容器已配置 Volume 綁定掛載，所有資料皆安全存放在主機端：
-- `./data/invoices.db`：SQLite 資料庫（含所有審核紀錄、審批歷程、同仁帳號）。
-- `./output/`：產出之 Excel 出差報銷單、ERP 會計傳票與暫存檔。
-
-### 極簡備份方式（5 秒完成）：
-只要將專案目錄下的 `data/` 資料夾複製到隨身碟、NAS 或排程備份至 Google Drive 即可，重灌或換電腦時直接貼回，**零遺失、零配置**！
-
----
-
-## 🏢 適用部署場景 (Deployment Scenarios)
-
-1. **公司內部舊 PC / Mac Mini / 迷你主機 (NUC)**：
-   - 放在辦公室角落連上公司內網 WiFi，全公司 5-10 人即可透過 `http://192.168.x.x:8000` 共享使用。
-2. **群暉 Synology NAS / QNAP NAS**：
-   - 開啟 Container Manager (Docker)，匯入 `docker-compose.yml` 即可全天候 24h 穩定運行。
-3. **雲端便宜 VPS (AWS Lightsail $3.5/月、Linode、DigitalOcean)**：
-   - 全球出差皆可隨時上傳報銷單據，搭配 Nginx 或 Cloudflare Tunnel 享有免費 HTTPS 加密連線。

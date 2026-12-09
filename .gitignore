@@ -19,6 +19,7 @@ data/*.db
 data/cache/
 data/uploads/
 data/watch_inbox/
+data/templates/
 
 # Internal Roadmap & Confidential Planning
 ROADMAP.md

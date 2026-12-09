@@ -31,6 +31,7 @@ def apply_exchange_rate_to_invoice(
     invoice: InvoiceData,
     fx_mode: str = "auto_bot",
     manual_exchange_rate: Optional[float] = None,
+    fx_date_override: Optional[str] = None,
 ) -> InvoiceData:
     """Resolve and attach exchange_rate, source, date, and ntd_amount onto InvoiceData."""
     iso_curr = normalize_fx_code(invoice.currency)
@@ -57,11 +58,12 @@ def apply_exchange_rate_to_invoice(
         invoice.ntd_amount = round(total_amt * rate_val, 2)
         return invoice
 
-    quote = fx_service.get_rate_for_date(invoice.currency, target_date=invoice.invoice_date)
+    target_date = fx_date_override or invoice.invoice_date
+    quote = fx_service.get_rate_for_date(invoice.currency, target_date=target_date)
     rate_val = round(float(quote.get("rate") or 1.0), 6)
     invoice.exchange_rate = rate_val
     invoice.exchange_rate_source = quote.get("source") or "臺灣銀行牌告匯率"
-    invoice.exchange_rate_date = quote.get("rate_date") or invoice.invoice_date
+    invoice.exchange_rate_date = quote.get("rate_date") or target_date
     invoice.ntd_amount = round(total_amt * rate_val, 2)
     return invoice
 
@@ -73,6 +75,7 @@ def audit_expanded_items(
     fx_mode: str = "auto_bot",
     manual_exchange_rate: Optional[float] = None,
     db_path: Path = DEFAULT_DB_PATH,
+    fx_date_override: Optional[str] = None,
 ) -> Tuple[List[AuditReport], int]:
     """Run TW e-Invoice QR fast decode (single-receipt images) or AI extract_many + FX + Audit."""
     auditor = InvoiceAuditor(db_path=db_path)
@@ -96,6 +99,7 @@ def audit_expanded_items(
                     invoice_data,
                     fx_mode=fx_mode,
                     manual_exchange_rate=manual_exchange_rate,
+                    fx_date_override=fx_date_override,
                 )
                 report = auditor.audit(invoice_data, file_path=str(item_path))
                 reports.append(report)

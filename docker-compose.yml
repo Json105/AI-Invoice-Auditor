@@ -1,6 +1,6 @@
 # ============================================================
 # AI-Invoice Auditor | Docker Compose Deployment
-# 專為 5-10 人小型公司打造之一鍵極簡部署 (One-Command Deployment)
+# 專為 Ubuntu Server 企業內網 / VPN 團隊 (5-15 人) 打造之正式部署設定
 # ============================================================
 
 services:
@@ -13,16 +13,28 @@ services:
     ports:
       - "8000:8000"
     volumes:
-      # 綁定掛載主機目錄，確保資料庫與報表重啟不遺失，方便直接備份
+      # 綁定掛載主機目錄，確保資料庫、私密公司 Excel 範本與報表重啟不遺失
       - ./data:/app/data
       - ./output:/app/output
     environment:
-      # 選填：Gemini API Key（若未設定亦可直接使用內建離線 Mock 模式）
+      # AI 辨識引擎金鑰（由 .env 注入，勿直接寫死於 compose 檔）
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-openrouter/free}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      # 選填：JWT 加密金鑰
+      # 企業私密空白出差報銷範本（掛載於 ./data/templates/，不進公開 Git）
+      - TEMPLATE_XLSX_PATH=${TEMPLATE_XLSX_PATH:-data/templates/company_template.xlsx}
+      # 正式上線關閉示範帳號一鍵登入按鈕
+      - ENABLE_DEMO_LOGIN=${ENABLE_DEMO_LOGIN:-false}
+      # 正式上線安全金鑰（請於 .env 替換為 openssl rand -hex 32）
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-ai-invoice-auditor-enterprise-secret-key-2026}
-      # 選填：資料庫連線字串（預設自動使用本地 SQLite WAL 模式）
+      - ADMIN_SESSION_SECRET=${ADMIN_SESSION_SECRET:-ai-invoice-auditor-admin-session-secret-key-2026}
+      # 資料庫連線（SQLite WAL + 自動跨月防重複）
       - DATABASE_URL=${DATABASE_URL:-sqlite:///data/invoices.db}
+      # 事務機掃描監控資料夾
+      - WATCH_FOLDER_DIR=${WATCH_FOLDER_DIR:-data/watch_inbox}
+      - WATCH_FOLDER_AUTO_POLL_SECONDS=${WATCH_FOLDER_AUTO_POLL_SECONDS:-0}
+      # 若公司內網對外須經過 HTTP Proxy，可於 .env 設定 HTTPS_PROXY
+      - HTTPS_PROXY=${HTTPS_PROXY:-}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
       interval: 30s
